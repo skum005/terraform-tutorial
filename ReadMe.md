@@ -303,3 +303,280 @@ terraform apply \
 - Use *.auto.tfvars to logically group variables (networking, IAM, etc.)
 - Use env.tfvars (dev.tfvars, prod.tfvars) for environment isolation
 - Avoid committing sensitive values — use environment variables or a secrets manager
+
+## Resource Attributes
+
+The output of a resource can be used as input for another resource. 
+
+Output of a resource is one of its attributes and it can be called using the below sytax
+
+_resource_type.resource_name.attribute_name_ 
+
+e.g. ```${random_pet.pet_creator.id}```
+
+Basic example of this can be found [here](/src/main/resources/tf-files/resource_attributes_examples)
+
+## Resource Dependencies
+
+When output of a resource is used as input for another resource, we would make use of reference expressions. E.g. ```${random_pet.pet_creator.id}```
+When using reference expressions Terraform understands the dependency between the resources and creates the resources accordingly. 
+
+In the example given [here](/src/main/resources/tf-files/resource_attributes_examples), first **random_pet** is created and then **local_file** resource is created. 
+Terraform follows reverse order during destruction of resources 
+
+Terraform allows us to specify dependencies explicitly. Syntax below 
+
+```
+depends_on = [
+  resource_type1.resource_name,
+  resource_type2.resournce_name
+]
+```
+
+Example of explicit dependency can be found [here](src/main/resources/tf-files/resource_dependency_example/main.tf)
+
+## Resource outputs 
+
+Resource outputs can be saved in output block. Syntax below
+
+```
+output "name_of_the_output_variable" {
+  value = reference_expression # (e.g. random_pet.pet_creator.id)
+  description = "Describe the output variable here" # optional
+}
+```
+Example of the output resource usage is [here](src/main/resources/tf-files/output_block_example/outputs_example.tf)
+
+Created outputs can be seen using the command ```terraform output```
+
+## More commands
+
+- To show the current state: ```terraform show```
+- Visual representation of the resources created by terraform and the resource dependencies: ```terraform graph```
+- To validate & find errors(performs only a basic syntax and argument check) in the terraform config file: ```terraform validate```
+- To format the configuration file: ```terraform fmt```
+- To check the list of providers: ```terraform providers```
+
+## Life Cycle Rules 
+
+Terraform Life cycle rules helps us with immutability. Examples below 
+- Avoid destroying a resource when terraform apply command is used when the resource is modified)
+- Creating the resource before deleting the old version of it(by default Terraform destroys first before creating the resource but we can change the behaviour using Life cycle rules)
+- Ignore changes of few attributes
+
+Example of life cycle block for creating a resource before destroy is below 
+
+```
+ resource "local_file" "names" {
+    filename = "test.txt"
+    content = "Hello there!"
+    lifecycle {
+      create_before_destroy = true
+    }
+}
+```
+
+Example of life cycle block for preventing a resource to be destroyed
+
+```
+ resource "local_file" "names" {
+    filename = "test.txt"
+    content = "Hello there!"
+    lifecycle {
+      prevent_destroy = true
+    }
+}
+```
+
+Example of life cycle block for ignoring changes to a specific attribute
+
+```
+ resource "local_file" "names" {
+    filename = "test.txt"
+    content = "Hello there!"
+    tags = {
+      Name = "testing" 
+    }
+    lifecycle {
+      ingore_changes = [
+      tags
+      ]
+    }
+}
+```
+
+## Data Sources
+
+Terraform has the ability to read the attributes of existing resource that was created by another IaS code tool or even manually created resources
+
+ THe **data** block helps us with the same(syntax is very similar to resource block). Refer the code in the [data_sources_example](src/main/resources/tf-files/data_sources_example) directory for sample code. 
+ 
+To understand what attributes are exposed by a resource_type we need to refer the provider documentation 
+
+## Meta Arguments
+
+We have already seen few meta arguments in the earlier topics i.e lifecycle and depends_on
+
+We have few more, lets look at few of them 
+
+- count: allows us to create multiple resources based on the count provided. [Click here for example code for count meta argument is here](/src/main/resources/tf-files/meta_argument_examples/count_argument_example.tf). Syntax for count is meta argument is below
+
+Example for creating 3 local file resources(However it doesn't create 3 actual files as the file name is same, so it ends up creating and replacing the same file. Refer the example above for avoiding this issue)
+In the example in the  above link, if the positions of the elements in filename variable(which is a list variables) is changed, then terraform would have to destroy and create the resources at each index
+```
+resource "local_file" "test_file" {
+  filename = "test1.txt" 
+  content = "some content"
+  count = 3
+}
+```
+
+- for-each: For each is a better way of creating multiple resources compared to count meta argument. [Click here for example code for for-each meta argument is here](/src/main/resources/tf-files/meta_argument_examples/for_each_examples.tf). Syntax for for-each is meta argument is below
+
+```
+resource {
+  filename = each.value
+  content = "some content"
+  fo-each(var.file_names)
+}
+```
+
+# Provider Version Constraints 
+
+To control the provider plug-in versions the blocks similar to the below should be used. 
+Example block for local_file provider plugin
+
+```
+terraform {
+  required_providers {
+    local_file {
+      source = 'hashicorp/local
+      version = "1.4.0"
+    }
+  }
+}
+```
+
+There are various ways to mention the provider versions 
+
+- **=** operator: gets the exact version mentioned
+- **!=** operator: avoids the version mentioned so it looks for lower versions 
+- **>** operator: gets versions greater than the one mentioned
+- **<** operator: gets versions lower than the one mentioned
+- **< > !=**(e.g version < 2.0.0 > 1.2.0 != 1.4.0): Gets the version between 2.0.0 & 1.2.0 but avoids 1.4.0
+- **~>**(e.g. ~>x1.2): gets the maximum version that matches the pattern. In this example 1.9 if available
+
+## Working with AWS 
+
+### IAM 
+
+To create IAM policies, users and attaching a policy to a user, please refer this [configuration ](src/main/resources/tf-files/aws/iam/iam-user.tf)
+
+To create buckets
+
+## Terraform state from backend
+
+Terraform state must be managed at the shared location instead of local machines as this provides state locking 
+which can prevent corruption of state file(when multiple people tries to change the state file).
+
+```
+terraform {
+  backend "s3" {
+    key = "terraform.tfstate"
+    region = "us-east-1"
+    bucket = "remote-state"
+  }
+}
+```
+
+### Terraform state commands
+
+Terraform provides list of commands that allow us to list, pull and manipulate state. These commands must be used instead of
+manually editing the state file
+
+- **list command:** ```terraform state list``` command lists all the resources that are recorded within the state file. The output of the command would be list of resource addresses and no other details. You can also add additional argument to this command to list the matching resource
+- **show command with resource address as argument:** ```terraform state show <resource_address>``` (resource address is combination of resource_type and name. e.g. local_file.pets). To display all the detailed attributes and current state data of a single, specific resource as recorded in your Terraform state file
+- **move command** - to move items from a terraform state file. Syntax: ```terraform state mv <OPTIONS> <SOURCE> <DESTINATION>```. 
+  - One use case would be: renaming a resource without destroying & recreating it.
+  - Another use case: moving an item from one state file to another state file present in another configuration directory
+- **To view the contents of the remote state**: ```terraform state pull```. The output of the command then be passed to JSON query tools like JQ for filtering purposes. 
+  - Example of JQ - ```terraform state pull | jq '.resources[] | select(.name == "<name of the resource>")'```
+- **remove command** - ```terraform state rm <RESOURCE_ADDRESS>``` To remove items from the state file. This command is used when you no longer wish to manage the resource using terraform. Please note that this command 
+does not remove the actual infrastructure, it is only removed from terraform management. Once the command is executed, ensure to remove the corresponding resource block(s) from configuration file.
+
+## AWS EC2
+
+To create EC2 instance, SSH key pair(used to connect to the instance) and for creating a static IP for the EC2, please refer this [configuration ](src/main/resources/tf-files/aws/ec2/ec2.tf)
+
+### EC2 resource
+
+EC2 resource requires 2 mandatory arguments 
+- AMI - the type of EC2 resource you would like to create(e.g. windows/linux)
+- instance type - a specific hardware configuration of a virtual server
+
+To connect to the EC2 resource(if it is a linux server) we would need the following arguments
+- key_name - existing private key 
+- user_data - existing public key
+
+Please note that if user_data is added later(after the EC2 instance is created and terraform configuration is changed)
+then terraform won't destroy and re-create the EC2 instance. Instead, it will modify the existing instance. 
+
+## Provisioners
+
+Providers are used to execute commands when creating the resources. Providers go inside the resource block. 
+Example of a "local_exec" provider block below
+
+```
+resource "aws_eip" "eip" {
+  vpc = true
+  instance = aws_instance.cerberus.id
+  provisioner "local-exec" {
+    command = "echo ${aws_eip.eip.public_dns} >> /root/cerberus_public_dns.txt"
+  }
+}
+```
+
+By default, provisioner blocks are executed when the resources are created. We can change the behaviour by introducing when argument. Example below
+```
+provisioner "local-exec" {
+    when = "destroy"
+    command = "echo ${aws_eip.eip.public_dns} >> /root/cerberus_public_dns.txt"
+ }
+```
+
+It is recommended to use native options provided by the resource type rather than using provisioners(e.g. user_data attribute provided by aws_instance resource)
+
+## Tainting
+
+In Terraform, tainting is the process of marking a specific resource as "degraded" or "damaged" in the state file to force its destruction and recreation during the next execution
+
+- Command to taint a resource ```terraform taint <RESOURCE_ADDRESS>```
+- Command to untaint a resource ```terraform untaint <RESOURCE_ADDRESS```
+- Automatic Tainting: Terraform may automatically taint a resource if a multi-step "create" action fails (like a failed local-exec/remote-exec provisioner), indicating that the resource might not be fully functional.
+
+### Modern Alternative (Deprecated Command)
+The terraform taint command is now deprecated (as of v0.15.2+). HashiCorp now recommends using the -replace option with terraform apply or terraform plan instead.
+
+- Preferred Syntax: ```terraform apply -replace="aws_instance.example"```
+- Why it's better: It avoids creating an interim "tainted" state that could accidentally be triggered by another teammate. The replacement happens immediately as part of the specific plan you are running.
+
+## Debugging in Terraform
+
+To debug Terraform, we can make use of logs created by Terraform during execution. By default, Terraform may not display enough logs 
+for us to do better debugging so we need to enable additional logging(with LOG level as TRACE which is the most verbose log level). To do this we can set the log-level using command ```export TF_LOG=TRACE```
+
+Once the log level is set, the terraform commands would print more information on the console while they are being executed. 
+
+We can also save the logs in a file by setting the following environment variable ```export TF_LOG_PATH=/path/to/log.log```
+
+## Terraform import
+
+To manage the existing resources that were not created by Terraform, we can make use of Terraform import functionality 
+
+### Steps to import an existing resource
+
+1. Run the import command ```terraform import <resource_type>.<resource_name> <unique_attribute>```
+2. But when we use the above command, Terraform gives an error saying this resource configuration doesn't exist. So we must create an empty resource block in the 
+configuration file which will allow us to successfully run the above command. 
+3. Once the command is successfully finished running, the terraform state file would be updated with the resource details which then can be copied back to the
+main configuration file
