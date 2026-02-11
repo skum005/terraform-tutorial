@@ -437,7 +437,7 @@ resource "local_file" "test_file" {
 resource {
   filename = each.value
   content = "some content"
-  fo-each(var.file_names)
+  for-each(var.file_names)
 }
 ```
 
@@ -580,3 +580,121 @@ To manage the existing resources that were not created by Terraform, we can make
 configuration file which will allow us to successfully run the above command. 
 3. Once the command is successfully finished running, the terraform state file would be updated with the resource details which then can be copied back to the
 main configuration file
+
+## Terraform functions
+
+We have seen below examples of functions earlier but there are more. Let's learn about them. 
+
+- file : to read contents of a file
+- length : to find the length of a 
+- toset: to convert a list to set
+ 
+
+### Integer functions: 
+- max, min: to find a maximum or minium number in a list. Example: ```max(var.values...)```
+- ciel, floor: to round a number to the closest upper or lower value. Example: ```ciel(10.1)``` results 11 and ```floor(10.1``` results 10
+
+### String functions: 
+- split: to split a string with a seperator. Example: ```split(",", "abc,def,ghi")``` results a list output
+- lower, upper: to convert a string to lower and upper cases
+- title: to convert a string to title casing(first letter is upper and the remaining are lower)
+- substr: To extract a sub string from another string. Example: ```substr(var.ami, 0, 7)```
+- join: converts a list to string by joining all the elements with a delimeter
+
+## Collection functions
+
+Consider the below variables as examples on which we would be using the functions
+
+```
+variable "ami" {
+  type = list
+  default = ["AMI-abc", "AMI-123", "AMI-xyz"]
+}
+```
+
+```
+variable "ami-region-map" {
+  type = map
+  default = {
+    "us-east-1" = "AMI-abc",
+    "eu-west-2" = "AMI-123",
+    "ca-central-1" = "AMI-xyz"
+  }
+}
+```
+
+- length: to find the length of a list
+- index: to find an index of a specific element of a list. Example: ```index(var.ami, "AMI-123")```
+- element: to find an element located a specific index. Example: ```element(var.ami, 2)```
+- contains: to check if an element is present in a list. Example: ```contains(var.ami, "AMI-123")```
+- keys: to convert the keys of a map into a list. Example: ```keys(var.ami-region-map)```
+- values: to convert the values of a map into a list. Example: ```values(var.ami-region-map)```
+- lookup: to find the value of a key in a map. Example: ```lookup(var.ami-region-map, "eu-west-2")```. Results an error if the keys is missing. To avoid an error we can send a default value as third argument like this ```lookup(var.ami-region-map, "eu-west-2", "AMI-123)```
+
+All the Terraform functions can be executed/tested with the help of terraform console. To enable it, use the command ```terraform console```
+
+## Terraform workspace
+
+Terraform Workspaces allow you to use the exact same configuration code to manage multiple distinct sets of infrastructure. Each workspace has its own independent state file.
+
+The Analogy: Think of Workspaces like Git Branches. The code is the same, but the "context" is different. You can switch between branches (workspaces) to work on different versions of the infrastructure without them interfering with each other.
+
+The Example: "Dev" vs. "Prod" S3 Buckets
+
+Let's say you want to deploy an AWS S3 bucket. You need one for Development and one for Production, but you don't want to copy-paste your code into two different folders.
+
+1. The Terraform Code (main.tf)
+
+To make this work, we use the special variable ${terraform.workspace} inside our code. This variable automatically fills in the name of the workspace you are currently in.
+
+```
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_s3_bucket" "app_bucket" {
+  # We use the workspace name to ensure the bucket name is unique
+  bucket = "my-app-storage-${terraform.workspace}"
+
+  tags = {
+    Environment = terraform.workspace
+  }
+}
+```
+
+2. The Workflow
+
+Step A: Initialize and see current status First, run terraform init. Then, check your workspace:
+
+```terraform workspace show``` - returns the name of the current workspace
+default
+
+Step B: Create and Deploy the "Dev" environment We create a new workspace called dev and switch to it.
+
+```terraform workspace new dev``` - creates a new workspace called **dev**
+
+Now, we run terraform apply. Because ${terraform.workspace} resolves to dev, Terraform creates a bucket named my-app-storage-dev.
+
+Step C: Create and Deploy the "Prod" environment Now, we want to deploy the production infrastructure. We create a new workspace called prod.
+
+```terraform workspace new prod```
+
+Crucially, when you switch to a new workspace, Terraform sees an empty state. It does not know about the "dev" resources. When you run terraform apply here, it creates a new bucket named my-app-storage-prod.
+
+What just happened to the State Files?
+
+Terraform manages this by creating a hidden directory structure. It separates the state files so they never overwrite each other:
+
+- Default Workspace: Uses ./terraform.tfstate
+- Dev Workspace: Uses ./terraform.tfstate.d/dev/terraform.tfstate
+- Prod Workspace: Uses ./terraform.tfstate.d/prod/terraform.tfstate
+
+### Terraform workspace commands
+
+- terraform workspace list - displays the list of available workspaces
+- terraform workspace new <name-of-the-workspace> - creates a new workspace
+- terraform workspace select <name> - switches to the given workspace
+- terraform workspace show: displays the current workspace name 
+- terraform workspace delete <name> - deletes workspace
+
+When working with workspaces Terraform creates a directory(terraform.state.d) for saving state files for all workspaces. 
